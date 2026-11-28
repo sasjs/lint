@@ -4,6 +4,7 @@ import {
   getDataSectionsDetail
 } from '../utils/getDataSectionsDetail'
 import { cleanState, noScan, scanLine } from '../utils/scanLine'
+import { protectedMacroLines } from '../utils/macroCallLines'
 import { lineEndingOf } from './adjustLineLength'
 import { splitWithTerminators } from './rewrapText'
 
@@ -39,6 +40,11 @@ export const splitTrailingComments = (
     return text
 
   const entries = splitWithTerminators(text)
+  const protectedLines = protectedMacroLines(
+    text,
+    entries.map((entry) => entry.line),
+    configuration
+  )
   const dataSections = getDataSectionsDetail(text, configuration)
   const output: string[] = []
   let state = cleanState()
@@ -59,6 +65,7 @@ export const splitTrailingComments = (
     // both.
     const splits =
       !isData &&
+      !protectedLines[index] &&
       !!span &&
       line.length > configuration.maxLineLength &&
       code.trim() !== ''

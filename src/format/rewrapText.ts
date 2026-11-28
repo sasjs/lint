@@ -5,6 +5,7 @@ import {
   getDataSectionsDetail
 } from '../utils/getDataSectionsDetail'
 import { cleanState, noScan, scanLine } from '../utils/scanLine'
+import { MacroCallLines } from '../utils/macroCallLines'
 import {
   breakAwareState,
   continuationIndentFor,
@@ -440,14 +441,18 @@ export const rewrapText = (text: string, configuration: LintConfig): string => {
   // Whether the previous line opened a `put`-family statement that has not
   // reached its terminator yet, which makes this line a continuation of it.
   let breakAwareOpen = false
+  const macroCalls = new MacroCallLines()
   let changed = false
 
   entries.forEach(({ line, ending }, index) => {
     // A data record is data, so it is not scanned: a comment marker or an
     // apostrophe in one would otherwise stay open for the rest of the file.
     const isData = checkIsDataLine(dataSections, index)
+    const previousState = state
     const scanned = isData ? noScan() : scanLine(line, state)
     state = scanned.endState
+
+    const touchesMacroCall = macroCalls.touches(scanned, previousState, isData)
 
     const breakAware = isData
       ? { line: false, open: false }
@@ -462,34 +467,59 @@ export const rewrapText = (text: string, configuration: LintConfig): string => {
     // left for that fix rather than wrapped into a blank continuation.
     const fits = line.trimEnd().length <= configuration.maxLineLength
 
+    // A completed simple %put call followed by a macro comment can be split
+    // at the statement boundary without editing the call or its argument.
+    // Do not infer such a boundary inside an open/ambiguous construct.
+    // Only the first physical line has a known statement start without a SAS
+    // parser; later lines may continue an ordinary statement or * comment.
+    const simplePut =
+      index === 0 &&
+      /^(\s*%put\s+%[a-z_]\w*\([a-z_][\w.]*\);)[ \t]+(%\*.*)$/i.exec(line)
+    const boundarySplit = simplePut
+      ? [
+          simplePut[1],
+          continuationIndentFor(/^\s*/.exec(line)![0], multiple) + simplePut[2]
+        ]
+      : null
     const wrapped =
-      isData || macroComment.test(line) || fits
-        ? null
-        : macroDeclaration.test(line)
-          ? splitMacroDeclaration(
-              line,
-              scanned.code,
-              configuration.maxLineLength,
-              multiple
-            )
-          : breakAware.line && !scanned.hasComment
-            ? splitWithTrim(
+      touchesMacroCall &&
+      !isData &&
+      !fits &&
+      boundarySplit?.every(
+        (piece) => piece.length <= configuration.maxLineLength
+      )
+        ? boundarySplit
+        : isData ||
+            previousState.inMacroComment ||
+            macroComment.test(line) ||
+            fits ||
+            touchesMacroCall
+          ? null
+          : macroDeclaration.test(line)
+            ? splitMacroDeclaration(
                 line,
+                scanned.code,
                 configuration.maxLineLength,
-                multiple,
-                scanned.positions,
-                putTextStart(line),
-                boundaries
+                multiple
               )
-            : scanned.hasComment
-              ? null
-              : wrapLine(
+            : breakAware.line && !scanned.hasComment
+              ? splitWithTrim(
                   line,
                   configuration.maxLineLength,
                   multiple,
                   scanned.positions,
+                  putTextStart(line),
                   boundaries
                 )
+              : scanned.hasComment
+                ? null
+                : wrapLine(
+                    line,
+                    configuration.maxLineLength,
+                    multiple,
+                    scanned.positions,
+                    boundaries
+                  )
 
     if (!wrapped) {
       result.push(line + ending)

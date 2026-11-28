@@ -1,3 +1,4 @@
+import { protectedMacroLines } from '../utils/macroCallLines'
 import { LintConfig } from '../types'
 import { LineEndings } from '../types/LineEndings'
 import {
@@ -416,6 +417,7 @@ export const reflowComments = (
 
   const entries = splitWithTerminators(text)
   const lines = entries.map((entry) => entry.line)
+  const protectedLines = protectedMacroLines(text, lines, configuration)
   const headerLinesCount = getHeaderLinesCount(text, configuration)
   const multiple = indentationMultipleOf(configuration)
   const headerLimit = Math.max(
@@ -435,6 +437,8 @@ export const reflowComments = (
   }
 
   for (const block of collectBlocks(lines, configuration)) {
+    if (protectedLines.slice(block.open, block.close + 1).some(Boolean))
+      continue
     const { read, contentIndent, contentIndentWidth } = readBlock(
       lines,
       block,

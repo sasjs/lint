@@ -16,6 +16,10 @@ export interface ScanState {
   quote: string
   /** Whether a block comment is still open. */
   inComment: boolean
+  /** Whether a %* macro comment awaits its semicolon. */
+  inMacroComment: boolean
+  /** A masking function name at the end of a line may open on the next. */
+  pendingMask: boolean
   /** Depth of the masking call the scan is inside. */
   maskedDepth: number
 }
@@ -23,6 +27,8 @@ export interface ScanState {
 export const cleanState = (): ScanState => ({
   quote: '',
   inComment: false,
+  inMacroComment: false,
+  pendingMask: false,
   maskedDepth: 0
 })
 
@@ -39,8 +45,8 @@ export const cleanState = (): ScanState => ({
  * `Content-Type:   application/csv` where the macro meant one space - so no
  * space inside either form is a break point.
  */
-const maskStart = new RegExp(
-  `%${maskingFunctionNames}\\s*\\(|%q?sysfunc\\s*\\(`,
+const maskName = new RegExp(
+  `%(?:${maskingFunctionNames}|q?sysfunc)(?=\\s|/\\*|%\\*|\\(|$)`,
   'iy'
 )
 
@@ -66,6 +72,8 @@ export interface ScannedLine {
   hasComment: boolean
   /** Each block comment the line opens, with the span it covers. */
   comments: CommentSpan[]
+  /** Positions inside masking-function arguments, excluding outer parentheses. */
+  masked: boolean[]
   endState: ScanState
 }
 
@@ -81,6 +89,7 @@ export const noScan = (): ScannedLine => ({
   code: '',
   hasComment: false,
   comments: [],
+  masked: [],
   endState: cleanState()
 })
 
@@ -95,12 +104,21 @@ export const scanLine = (line: string, state: ScanState): ScannedLine => {
   const positions: number[] = []
   const code: string[] = new Array(line.length).fill(' ')
   const comments: CommentSpan[] = []
-  let { quote, inComment, maskedDepth } = state
+  const masked: boolean[] = new Array(line.length).fill(false)
+  let { quote, inComment, inMacroComment, pendingMask, maskedDepth } = state
   let hasComment = inComment
   let commentStart = inComment ? 0 : -1
 
   for (let index = 0; index < line.length; index++) {
     const character = line[index]
+
+    if (inMacroComment) {
+      if (character === ';') {
+        inMacroComment = false
+        code[index] = ';'
+      }
+      continue
+    }
 
     if (inComment) {
       if (character === '*' && line[index + 1] === '/') {
@@ -120,13 +138,49 @@ export const scanLine = (line: string, state: ScanState): ScannedLine => {
     // that apostrophe as the start of a literal would carry a phantom string
     // into every line below it.
     if (maskedDepth) {
+      if (
+        character === '%' &&
+        (line[index + 1] === '(' || line[index + 1] === ')')
+      ) {
+        masked[index] = true
+        masked[index + 1] = true
+        index++
+        continue
+      }
+      if (!(character === ')' && maskedDepth === 1)) masked[index] = true
       if (character === '(') maskedDepth++
       else if (character === ')') maskedDepth--
       continue
     }
 
+    // Macro triggers resolve inside double quotes, but not single quotes.
+    if (quote === '"') {
+      if (pendingMask) {
+        if (/\s/.test(character)) continue
+        pendingMask = false
+        if (character === '(') {
+          maskedDepth = 1
+          continue
+        }
+      }
+      maskName.lastIndex = index
+      if (maskName.test(line)) {
+        pendingMask = true
+        index = maskName.lastIndex - 1
+        continue
+      }
+    }
+
     if (quote) {
       if (character === quote) quote = ''
+      continue
+    }
+
+    if (character === '%' && line[index + 1] === '*') {
+      inMacroComment = true
+      code[index] = '%'
+      code[index + 1] = '*'
+      index++
       continue
     }
 
@@ -143,10 +197,19 @@ export const scanLine = (line: string, state: ScanState): ScannedLine => {
       continue
     }
 
-    maskStart.lastIndex = index
-    if (maskStart.test(line)) {
-      maskedDepth = 1
-      index = maskStart.lastIndex - 1
+    if (pendingMask) {
+      if (/\s/.test(character)) continue
+      pendingMask = false
+      if (character === '(') {
+        maskedDepth = 1
+        continue
+      }
+    }
+
+    maskName.lastIndex = index
+    if (maskName.test(line)) {
+      pendingMask = true
+      index = maskName.lastIndex - 1
       continue
     }
 
@@ -161,6 +224,7 @@ export const scanLine = (line: string, state: ScanState): ScannedLine => {
     code: code.join(''),
     hasComment,
     comments,
-    endState: { quote, inComment, maskedDepth }
+    masked,
+    endState: { quote, inComment, inMacroComment, pendingMask, maskedDepth }
   }
 }
