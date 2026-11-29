@@ -54,6 +54,40 @@ run;
     )
   })
 
+  it('preserves masked argument text with private-use characters', () => {
+    const text = '%foo(a=%nrstr(\ue000%mend;));'
+    expect(processText(text, config({ hasDoxygenHeader: false }))).toBe(text)
+  })
+
+  it('skips protected file edits when every placeholder is present', () => {
+    const characters = Array.from({ length: 0xf8ff - 0xe000 + 1 }, (_, i) =>
+      String.fromCharCode(0xe000 + i)
+    ).join('')
+    const text = `%foo(a=%nrstr(${characters}%mend;));`
+    const configuration = config({
+      hasDoxygenHeader: false,
+      maxLineLength: 0,
+      noUnusedMacros: false,
+      noUndeclaredMacros: false
+    })
+    expect(processText(text, configuration)).toBe(text)
+  })
+
+  it('does not apply a file fix that removes masked content', () => {
+    const configuration = config({ hasDoxygenHeader: false })
+    const mend = configuration.fileLintRules.find(
+      (rule) => rule.name === 'hasMacroNameInMend'
+    )!
+    const original = mend.fix!
+    mend.fix = (text) => text.replace(/\ue000+/g, '')
+    try {
+      const text = '%foo(a=%nrstr(%mend;));'
+      expect(processText(text, configuration)).toBe(text)
+    } finally {
+      mend.fix = original
+    }
+  })
+
   it('leaves a file that already fits byte-identical', () => {
     const text = header + '\ndata _null_;\n  x = 1;\nrun;\n'
     const configuration = config({ maxLineLength: 80 })

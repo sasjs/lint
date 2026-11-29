@@ -13,6 +13,62 @@ const withoutTrim = (text: string): string =>
   text.replace(/%trim\(\s*\) /g, ' ')
 
 describe('rewrapText', () => {
+  it('preserves nested, quoted, masked and multiline call arguments', () => {
+    const samples = [
+      '%outer(a=%inner(one two three four), b=after this argument);',
+      '%outer(a=%str(%)), b=Paul Alexander Canals y Trocha);',
+      '%outer(a=%str(%)),\n  value=Paul Alexander Canals y Trocha and more words\n);',
+      '%outer\n(value=Paul Alexander Canals y Trocha and more words);',
+      '%&macro_name(value=Paul Alexander Canals y Trocha);',
+      '%outer(a="text )", b=Paul Alexander Canals y Trocha);',
+      '%outer(\n  %* comment );\n  value=Paul Alexander Canals y Trocha and more words\n);',
+      '%outer(\n  value=Paul Alexander Canals y Trocha and more words\n);',
+      '%&macro_name.(value=Paul Alexander Canals y Trocha);',
+      '%outer(value=Paul Alexander Canals y Trocha and more words'
+    ]
+    samples.forEach((text) => {
+      expect(rewrapText(text, config({ maxLineLength: 30 }))).toBe(text)
+    })
+  })
+
+  it('resumes wrapping after a completed call without touching its arguments', () => {
+    const text =
+      '%outer(value=Paul Alexander Canals y Trocha);\r\n' +
+      '  set work.example (keep=first_name last_name age city country);\r\n'
+    const output = rewrapText(text, config({ maxLineLength: 40 }))
+    expect(output).toBe(
+      '%outer(value=Paul Alexander Canals y Trocha);\r\n' +
+        '  set work.example (keep=first_name\r\n    last_name age city country);\r\n'
+    )
+    expect(rewrapText(output, config({ maxLineLength: 40 }))).toBe(output)
+  })
+
+  it('keeps boundary-looking text inside unresolved contexts unchanged', () => {
+    const suffix =
+      '%put %mf_loc(POF); %*location of PlatformObjectFramework tools;'
+    const samples = [
+      `%outer(\n  ${suffix}\n);`,
+      `%let value=first\n  ${suffix}`,
+      `data x; value="first\n  ${suffix}\nlast";`,
+      `/* first\n  ${suffix}\n*/`,
+      `* first\n  ${suffix}`,
+      `data work.x; x = 1 +\n  ${suffix}`,
+      `%* first\n  ${suffix}`,
+      `data x;\ndatalines;\n  ${suffix}\n;\nrun;`,
+      `%outer(\n  * ambiguous;\n  ${suffix}`,
+      `%put %outer(value=one two three); %*location of PlatformObjectFramework tools;`
+    ]
+    samples.forEach((text) => {
+      expect(rewrapText(text, config({ maxLineLength: 60 }))).toBe(text)
+    })
+  })
+
+  it('does not split a boundary unless both resulting lines fit', () => {
+    const text =
+      '%put %mf_loc(POF); %*location of PlatformObjectFramework tools;'
+    expect(rewrapText(text, config({ maxLineLength: 30 }))).toBe(text)
+  })
+
   it('wraps a long statement at the last space that fits', () => {
     const text = `data _null_;
   set work.example (keep=first_name last_name age city country);
@@ -261,14 +317,11 @@ run;`
     expect(withoutTrim(output)).toBe(text)
   })
 
-  it('breaks a %let continuation, which is still the value', () => {
+  it('leaves a %let continuation touching a macro call unchanged', () => {
     const text = `  %let err_msg=&orig_libds was updated in batch %trim(&etlsource
     ) by %trim(&usernm) on &fmt_tm - please refresh the page!!;`
 
-    const output = rewrapText(text, config({ maxLineLength: 60 }))
-
-    expect(output).toContain('%trim(\n')
-    expect(withoutTrim(output)).toBe(text)
+    expect(rewrapText(text, config({ maxLineLength: 60 }))).toBe(text)
   })
 
   it('leaves a line alone when its only break point is past the limit', () => {
@@ -333,17 +386,10 @@ run;`
   })
 
   it('prefers a semicolon, which ends a statement, over a break inside one', () => {
-    // From sasjs/core: a `%put` followed by a `%*` comment. Breaking after the
-    // `;` needs no `%trim(` machinery at all, because nothing is being cut in
-    // half.
-    expect(
-      rewrapText(
-        `      %put %mf_loc(POF); %*location of PlatformObjectFramework tools;`,
-        config({ maxLineLength: 60 })
-      )
-    ).toBe(
-      `      %put %mf_loc(POF);\n        %*location of PlatformObjectFramework tools;`
-    )
+    const call = `      %put %mf_loc(POF); %*location of PlatformObjectFramework tools;`
+    const expected = `      %put %mf_loc(POF);\n        %*location of PlatformObjectFramework tools;`
+    expect(rewrapText(call, config({ maxLineLength: 60 }))).toBe(expected)
+    expect(rewrapText(expected, config({ maxLineLength: 60 }))).toBe(expected)
 
     // The same preference in ordinary code: one statement per line.
     expect(
@@ -543,16 +589,16 @@ run;`
     )
   })
 
-  it('breaks a declaration only at a comma between parameters', () => {
-    // The comma inside `%str(` is part of a default value, and the comma
-    // inside the nested call belongs to that call.
-    const text = `%macro example(one=%str(a,b), two=%scan(&list,1,%str(,)), three=3);`
-
-    const output = rewrapText(text, config({ maxLineLength: 40 }))
-
-    expect(output).toBe(
-      `%macro example(one=%str(a,b)\n  , two=%scan(&list,1,%str(,)), three=3\n  );`
+  it('breaks a declaration only at commas outside nested parentheses', () => {
+    const text = '%macro example(one=(a,b), two=(c,d), three=3);'
+    expect(rewrapText(text, config({ maxLineLength: 30 }))).toBe(
+      '%macro example(one=(a,b)\n  , two=(c,d), three=3);'
     )
+  })
+
+  it('leaves a declaration containing a macro call unchanged', () => {
+    const text = `%macro example(one=%str(a,b), two=%scan(&list,1,%str(,)), three=3);`
+    expect(rewrapText(text, config({ maxLineLength: 40 }))).toBe(text)
   })
 
   it('keeps the terminator on the continuation line when it fits there', () => {
