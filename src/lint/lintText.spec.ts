@@ -84,6 +84,65 @@ describe('lintText', () => {
   })
 })
 
+describe('lintText - unmatched macro endings', () => {
+  it('reports an unmatched %mend instead of throwing', async () => {
+    const text = `/**
+  @file mf_breakslint.sas
+  @brief example code that causes sasjs lint to fail.
+
+  @details Just forget the 'macro' keyword and begin instead by immediately
+  calling the macro being declared.
+
+**/
+
+%mf_breakslint();
+
+%mend mf_breakslint;`
+
+    const results = await lintText(text, new LintConfig())
+
+    expect(results).toContainEqual({
+      message: '%mend statement is redundant',
+      lineNumber: 12,
+      startColumnNumber: 1,
+      endColumnNumber: 19,
+      severity: Severity.Warning
+    })
+  })
+
+  it.each([
+    ['bare ending', '%mend;', 1, 5],
+    [
+      'extra ending after a valid definition',
+      '%macro okay();\n%mend okay;\n%mend extra;',
+      3,
+      11
+    ]
+  ])('reports a %s', async (_name, text, lineNumber, endColumnNumber) => {
+    const results = await lintText(text, new LintConfig())
+
+    expect(results).toContainEqual({
+      message: '%mend statement is redundant',
+      lineNumber,
+      startColumnNumber: 1,
+      endColumnNumber,
+      severity: Severity.Warning
+    })
+  })
+
+  it('still reports a real declaration with no name', async () => {
+    const results = await lintText('%macro ();\n%mend;', new LintConfig())
+
+    expect(results).toContainEqual({
+      message: 'Macro definition missing name',
+      lineNumber: 1,
+      startColumnNumber: 1,
+      endColumnNumber: 9,
+      severity: Severity.Warning
+    })
+  })
+})
+
 describe('lintText - file endings that differ from the config', () => {
   // Regression: this threw from getColumnNumber instead of reporting, because
   // the readers split on the configured ending rather than on either one.
