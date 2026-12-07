@@ -30,6 +30,25 @@ describe('hasRequiredMacroOptions - test', () => {
     )
   })
 
+  it('checks definitions but not an unmatched %mend', () => {
+    const config = new LintConfig({
+      hasRequiredMacroOptions: true,
+      requiredMacroOptions: ['SECURE']
+    })
+    const content = '%mend orphan;\n%macro example();\n%mend example;'
+
+    expect(hasRequiredMacroOptions.test(content, config)).toEqual([
+      {
+        message:
+          "Macro 'example' does not contain the required option 'SECURE'",
+        lineNumber: 2,
+        startColumnNumber: 0,
+        endColumnNumber: 0,
+        severity: Severity.Warning
+      }
+    ])
+  })
+
   it('should return an array with a single diagnostic when Macro does not contain the required option', () => {
     const configSecure = new LintConfig({
       hasRequiredMacroOptions: true,

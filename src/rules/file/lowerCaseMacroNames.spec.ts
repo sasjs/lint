@@ -63,6 +63,21 @@ describe('lowerCaseMacroNames', () => {
     expect(diagnostics.map((d) => d.lineNumber)).toEqual([6, 9])
   })
 
+  it('reports uppercase names on an unmatched %mend', () => {
+    const diagnostics = lowerCaseMacroNames.test('%mend MF_Broken;', config)
+
+    expect(diagnostics).toEqual([
+      {
+        message:
+          "Macro 'MF_Broken' is named with uppercase characters in the %mend statement",
+        lineNumber: 1,
+        startColumnNumber: 7,
+        endColumnNumber: 16,
+        severity: Severity.Warning
+      }
+    ])
+  })
+
   it('takes its severity from the configuration', () => {
     const strict = new LintConfig({
       severityLevel: { lowerCaseMacroNames: 'error' }

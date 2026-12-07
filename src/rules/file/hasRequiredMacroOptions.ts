@@ -35,6 +35,9 @@ const test = (value: string, config?: LintConfig) => {
   const macros = parseMacros(value, config)
 
   macros.forEach((macro) => {
+    // An unmatched %mend has no declaration or options to check.
+    if (!macro.startLineNumbers.length) return
+
     processOptions(macro, diagnostics, config)
   })
 

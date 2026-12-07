@@ -39,6 +39,9 @@ const test = (value: string, config?: LintConfig) => {
   const severity = getSeverity(config, name, Severity.Warning)
 
   macros.forEach((macro) => {
+    // An unmatched %mend has no declaration to check.
+    if (!macro.startLineNumbers.length) return
+
     if (!macro.name) {
       diagnostics.push({
         message: 'Macro definition missing name',
