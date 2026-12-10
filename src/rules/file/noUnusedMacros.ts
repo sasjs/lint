@@ -26,6 +26,12 @@ const message = `Macro '{macro}' is declared in the <h4> SAS Macros </h4> sectio
  * `%mp_abort(iftrue=%str(%mf_existds(work.x)=1))` resolves `%mf_existds` when
  * `%mp_abort` evaluates the condition. Counting it as unused would report a
  * declaration the file depends on - and the formatter would then delete it.
+ *
+ * A macro listed in `ignoredMacros` is never reported either. That setting
+ * takes a name out of both macro rules: `noUndeclaredMacros` does not ask for
+ * its entry, and this rule does not ask for the entry to go. It is how a file
+ * keeps the targets of a dynamic call - `%&name()`, which no scan can resolve -
+ * in the header without switching the whole rule off.
  */
 const getUnusedMacros = (value: string, config: LintConfig): HeaderMacro[] => {
   if (!value) return []
@@ -39,6 +45,10 @@ const getUnusedMacros = (value: string, config: LintConfig): HeaderMacro[] => {
     )
   )
 
+  const ignored = new Set(
+    config.ignoredMacros.map((macro) => macro.trim().toLowerCase())
+  )
+
   const unused: HeaderMacro[] = []
   const reported = new Set<string>()
 
@@ -46,7 +56,7 @@ const getUnusedMacros = (value: string, config: LintConfig): HeaderMacro[] => {
     const key = macro.name.toLowerCase()
     if (reported.has(key)) return
     reported.add(key)
-    if (used.has(key)) return
+    if (used.has(key) || ignored.has(key)) return
 
     unused.push(macro)
   })

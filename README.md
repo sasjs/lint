@@ -235,7 +235,7 @@ A single file can add to this list with the `ignoredLibnames` key of its [`@sasj
 
 ### ignoredMacros
 
-The macros that `noUndeclaredMacros` treats as declared. `%webout` is the common entry: `sasjs compile` injects it into every service and no macro file provides it - `sasjs/core` carries `mv_webout` / `ms_webout` / `mm_webout`, never `webout` - so there is nothing to declare, and `sasjs lint fix` would write an `@li webout.sas` the compiler cannot find. That is why `webout` is the default entry:
+The macros that the two header rules leave alone: `noUndeclaredMacros` treats them as declared, and `noUnusedMacros` treats their header entries as used. `%webout` is the common entry: `sasjs compile` injects it into every service and no macro file provides it - `sasjs/core` carries `mv_webout` / `ms_webout` / `mm_webout`, never `webout` - so there is nothing to declare, and `sasjs lint fix` would write an `@li webout.sas` the compiler cannot find. That is why `webout` is the default entry:
 
 ```json
 {
@@ -243,12 +243,29 @@ The macros that `noUndeclaredMacros` treats as declared. `%webout` is the common
 }
 ```
 
-The names are matched case-insensitively. A macro listed here is not reported, and `sasjs lint fix` does not add it to a header. An explicit list replaces the default, so `"ignoredMacros": []` reports `webout` like any other undeclared name.
+The names are matched case-insensitively. A macro listed here is not reported as undeclared, and `sasjs lint fix` does not add it to a header. An explicit list replaces the default, so `"ignoredMacros": []` reports `webout` like any other undeclared name.
+
+A macro listed here is also exempt from `noUnusedMacros`: an `@li` entry for it under `<h4> SAS Macros </h4>` is not reported as unused, and `sasjs lint fix` does not remove it. This is how a file keeps the targets of a dynamic call in its header. A call such as `%let rc=%&myMacro();` names no macro the linter can read, but `sasjs compile` still needs each possible target listed so it can include it:
+
+```sas
+/**
+  @file
+  @sasjslint {"ignoredMacros": ["mymac_a", "mymac_b", "mymac_c"]}
+
+  <h4> SAS Macros </h4>
+  @li mymac_a.sas
+  @li mymac_b.sas
+  @li mymac_c.sas
+**/
+%let rc=%&myMacro();
+```
+
+Listing the names keeps `noUnusedMacros` on for the rest of the section, so an entry the file stops using is still reported. Switching the rule off for the file would hide it.
 
 A single file can add to this list with the `ignoredMacros` key of its [`@sasjslint`](#per-file-overrides) header block.
 
 - Default: ["webout"]
-- Used by: `noUndeclaredMacros`
+- Used by: `noUndeclaredMacros`, `noUnusedMacros`
 
 ### indentationMultiple
 
@@ -634,7 +651,7 @@ There is no fix. `sasjs lint fix` leaves the file alone, because the formatter c
 
 The counterpart of `noUndeclaredMacros`. This rule reports a warning for each macro listed under `<h4> SAS Macros </h4>` that the file itself never invokes, which usually means the header is out of date.
 
-A macro can be referenced indirectly - for example by another macro in the dependency chain, or through a dynamic `%&macro` call - without appearing as a direct invocation in the file, so the warning is advisory.
+A macro can be referenced indirectly - for example by another macro in the dependency chain, or through a dynamic `%&macro` call - without appearing as a direct invocation in the file, so the warning is advisory. A macro listed in [`ignoredMacros`](#ignoredmacros) is never reported, so a file can name the targets of its dynamic calls in its `@sasjslint` block and leave the rule on for everything else.
 
 An invocation written inside the argument of `%str` / `%nrstr` counts as a use. That text is data while the masking function runs, but its caller normally unquotes it - `%mp_abort(iftrue=%str(%mf_existds(work.x)=1))` resolves `%mf_existds` when `%mp_abort` evaluates the condition - so the declaration is a dependency of the file, and treating it as unused would have the formatter delete it.
 
