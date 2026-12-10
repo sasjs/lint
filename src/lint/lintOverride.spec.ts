@@ -119,4 +119,28 @@ libname outData "x";`
       (await lintText(text, config)).some((d) => /not declared/.test(d.message))
     ).toBe(false)
   })
+
+  it('should let a file keep the targets of a dynamic call in its header', async () => {
+    const text = `/**
+  @file
+  @sasjslint {"ignoredMacros": ["mymac_a", "mymac_b"]}
+
+  <h4> SAS Macros </h4>
+  @li mymac_a.sas
+  @li mymac_b.sas
+  @li mf_unused.sas
+**/
+%let rc=%&dispatch();`
+
+    const unused = (await lintText(text, new LintConfig({})))
+      .filter((d) => /but not used/.test(d.message))
+      .map((d) => d.message)
+
+    // The two names the file lists are kept; the entry it does not list is
+    // still reported, which is the point of naming them rather than switching
+    // noUnusedMacros off.
+    expect(unused).toEqual([
+      `Macro 'mf_unused' is declared in the <h4> SAS Macros </h4> section but not used in the file`
+    ])
+  })
 })

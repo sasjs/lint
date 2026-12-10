@@ -144,6 +144,54 @@ run;`
   it('should return an empty array when there is no text', () => {
     expect(noUnusedMacros.test('')).toEqual([])
   })
+
+  it('should not report a macro listed in ignoredMacros', () => {
+    const text = `/**
+  @file
+  <h4> SAS Macros </h4>
+  @li mymac_a.sas
+  @li mymac_b.sas
+  @li mf_unused.sas
+**/
+%let rc=%&dispatch();`
+
+    // The targets of a dynamic call cannot be read from the file, so the list
+    // keeps them in the header - and the rest of the section is still checked.
+    const config = new LintConfig({ ignoredMacros: ['mymac_a', 'mymac_b'] })
+
+    expect(
+      noUnusedMacros.test(text, config).map((diagnostic) => diagnostic.message)
+    ).toEqual([
+      `Macro 'mf_unused' is declared in the <h4> SAS Macros </h4> section but not used in the file`
+    ])
+  })
+
+  it('should match ignoredMacros case-insensitively, after trimming', () => {
+    const text = `/**
+  @file
+  <h4> SAS Macros </h4>
+  @li MyMac_A.sas
+**/`
+
+    const config = new LintConfig({ ignoredMacros: [' MYMAC_a '] })
+
+    expect(noUnusedMacros.test(text, config)).toEqual([])
+  })
+
+  it('should report webout as unused when ignoredMacros is empty', () => {
+    const text = `/**
+  @file
+  <h4> SAS Macros </h4>
+  @li webout.sas
+**/`
+
+    // The default list carries webout; an explicit empty list replaces it, and
+    // the entry is then held to the rule like any other.
+    expect(noUnusedMacros.test(text, new LintConfig()).length).toEqual(0)
+    expect(
+      noUnusedMacros.test(text, new LintConfig({ ignoredMacros: [] })).length
+    ).toEqual(1)
+  })
 })
 
 describe('noUnusedMacros - fix', () => {
@@ -166,6 +214,29 @@ describe('noUnusedMacros - fix', () => {
 %mf_used()`
 
     expect(noUnusedMacros.fix!(text, new LintConfig())).toEqual(expected)
+  })
+
+  it('should keep an entry listed in ignoredMacros', () => {
+    const text = `/**
+  @file
+  <h4> SAS Macros </h4>
+  @li mymac_a.sas
+  @li mf_unused.sas
+**/
+%let rc=%&dispatch();`
+
+    const expected = `/**
+  @file
+
+  <h4> SAS Macros </h4>
+  @li mymac_a.sas
+
+**/
+%let rc=%&dispatch();`
+
+    const config = new LintConfig({ ignoredMacros: ['mymac_a'] })
+
+    expect(noUnusedMacros.fix!(text, config)).toEqual(expected)
   })
 
   it('should resolve the diagnostics it produces', () => {

@@ -498,6 +498,33 @@ describe('formatText', () => {
     expect(output).toContain('@li mf_unused.sas')
   })
 
+  it('should keep the header entries a file lists in ignoredMacros', async () => {
+    jest
+      .spyOn(getLintConfigModule, 'getLintConfig')
+      .mockImplementationOnce(() =>
+        Promise.resolve(
+          new LintConfig(getLintConfigModule.DefaultLintConfiguration)
+        )
+      )
+    const text = `/**
+  @file
+  @brief test
+  @sasjslint {"ignoredMacros": ["mymac_a"]}
+
+  <h4> SAS Macros </h4>
+  @li mymac_a.sas
+  @li mf_unused.sas
+
+**/
+%let rc=%&dispatch();`
+
+    const output = await formatText(text)
+
+    // The dynamic target survives format-on-save; the unlisted entry goes.
+    expect(output).toContain('@li mymac_a.sas')
+    expect(output).not.toContain('@li mf_unused.sas')
+  })
+
   it('reprints first and applies the rules to its output', async () => {
     // The engine is the caller's: lint carries no SAS printer of its own. What
     // this asserts is the contract - called once, with the configured casing, and
